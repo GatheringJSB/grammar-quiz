@@ -1,0 +1,102 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>중3 영문법 퀴즈</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1 id="title">중3 영문법 퀴즈</h1>
+    <p class="hint">총 15문제 · 제한 시간 8분 · 한 번만 제출할 수 있어요.</p>
+
+    <label for="sid">학번</label>
+    <input id="sid" type="tel" inputmode="numeric" autocomplete="off" placeholder="예: 30101">
+    <label for="sname">이름</label>
+    <input id="sname" type="text" autocomplete="off" placeholder="이름을 입력하세요">
+
+    <p id="msg" class="hint">학번과 이름을 모두 입력하면 입장할 수 있어요.</p>
+    <button id="enter" class="full" disabled>입장하기</button>
+  </div>
+
+  <div class="corner"><button id="openAdmin" class="secondary small">관리자 로그인</button></div>
+</div>
+
+<!-- 관리자 로그인 창 -->
+<div id="loginModal" class="modal hidden">
+  <div class="card">
+    <h2>관리자 로그인</h2>
+    <label for="email">이메일</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="pw">비밀번호</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <p id="loginErr" class="error"></p>
+    <div class="row" style="margin-top:12px">
+      <button id="loginBtn">로그인</button>
+      <button id="loginCancel" class="secondary">취소</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/supabase-config.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $("title").textContent = QUIZ_TITLE;
+  $("sid").maxLength = STUDENT_ID_LENGTH;
+  $("sid").placeholder = "예: 30101 (" + STUDENT_ID_LENGTH + "자리 숫자)";
+
+  // 숫자만 허용
+  $("sid").addEventListener("input", () => {
+    $("sid").value = $("sid").value.replace(/\D/g, "");
+    validate();
+  });
+  $("sname").addEventListener("input", validate);
+
+  function validate() {
+    const idOk = $("sid").value.length === STUDENT_ID_LENGTH;
+    const nameOk = $("sname").value.trim().length > 0;
+    $("enter").disabled = !(idOk && nameOk);
+    $("msg").className = "hint";
+    $("msg").textContent = idOk && nameOk ? "" :
+      "학번(" + STUDENT_ID_LENGTH + "자리 숫자)과 이름을 모두 입력하면 입장할 수 있어요.";
+  }
+  validate();
+
+  // 입장: 이미 제출한 학번인지 확인
+  $("enter").addEventListener("click", async () => {
+    const id = $("sid").value, name = $("sname").value.trim();
+    $("enter").disabled = true;
+    const { data, error } = await sb.rpc("has_submitted", { p_student_id: id });
+    if (error) {
+      $("msg").className = "error";
+      $("msg").textContent = "확인 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.";
+      $("enter").disabled = false;
+      return;
+    }
+    if (data === true) {
+      $("msg").className = "error";
+      $("msg").textContent = "이미 제출했습니다. 입장할 수 없어요.";
+      $("enter").disabled = false;
+      return;
+    }
+    // 새로 시작: 이전 기록 삭제 후 학생 정보 저장
+    ["quizStart", "quizAnswers", "quizPending", "quizResult", "quizShuffle"].forEach(k => localStorage.removeItem(k));
+    localStorage.setItem("quizStudent", JSON.stringify({ id, name }));
+    location.href = "quiz.html";
+  });
+
+  // 관리자 로그인
+  $("openAdmin").onclick = () => $("loginModal").classList.remove("hidden");
+  $("loginCancel").onclick = () => $("loginModal").classList.add("hidden");
+  $("loginBtn").onclick = async () => {
+    $("loginErr").textContent = "";
+    const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pw").value });
+    if (error) { $("loginErr").textContent = "로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요."; return; }
+    location.href = "admin.html";
+  };
+</script>
+</body>
+</html>
