@@ -1,22 +1,33 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>결과</title>
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>문법 방탈출 · 결과</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Gowun+Batang:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="container">
-  <div class="card">
-    <div id="who" class="hint" style="text-align:center"></div>
-    <div id="score" class="score"></div>
-    <p id="count" style="text-align:center"></p>
+<div class="page" style="max-width:820px">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" id="brand-mark"></div>
+      <div>
+        <div class="brand-title">THE ENCHANTED ACADEMY</div>
+        <div class="brand-sub" id="student-label"></div>
+      </div>
+    </div>
+  </header>
+  <main id="result"></main>
+  <div style="display:flex;justify-content:center;margin-top:24px">
+    <a class="btn btn-ghost" href="index.html" style="text-decoration:none">처음 화면으로</a>
   </div>
-  <div id="items"></div>
-  <a class="btn" href="index.html" style="display:block;text-align:center;text-decoration:none;line-height:28px">처음으로</a>
 </div>
+<script src="js/settings.js"></script>
+<script src="js/supabase-config.js"></script>
 <script src="js/questions.js"></script>
+<script src="js/common.js"></script>
 <script src="js/result.js"></script>
 </body>
 </html>

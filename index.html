@@ -1,102 +1,66 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>중3 영문법 퀴즈</title>
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마법학교 문법 방탈출</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Gowun+Batang:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="container">
-  <div class="card">
-    <h1 id="title">중3 영문법 퀴즈</h1>
-    <p class="hint">총 15문제 · 제한 시간 8분 · 한 번만 제출할 수 있어요.</p>
-
-    <label for="sid">학번</label>
-    <input id="sid" type="tel" inputmode="numeric" autocomplete="off" placeholder="예: 30101">
-    <label for="sname">이름</label>
-    <input id="sname" type="text" autocomplete="off" placeholder="이름을 입력하세요">
-
-    <p id="msg" class="hint">학번과 이름을 모두 입력하면 입장할 수 있어요.</p>
-    <button id="enter" class="full" disabled>입장하기</button>
-  </div>
-
-  <div class="corner"><button id="openAdmin" class="secondary small">관리자 로그인</button></div>
-</div>
-
-<!-- 관리자 로그인 창 -->
-<div id="loginModal" class="modal hidden">
-  <div class="card">
-    <h2>관리자 로그인</h2>
-    <label for="email">이메일</label>
-    <input id="email" type="email" autocomplete="username">
-    <label for="pw">비밀번호</label>
-    <input id="pw" type="password" autocomplete="current-password">
-    <p id="loginErr" class="error"></p>
-    <div class="row" style="margin-top:12px">
-      <button id="loginBtn">로그인</button>
-      <button id="loginCancel" class="secondary">취소</button>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" id="brand-mark"></div>
+      <div>
+        <div class="brand-title">THE ENCHANTED ACADEMY</div>
+        <div class="brand-sub">MAGIC GRAMMAR ESCAPE · YEAR 3</div>
+      </div>
     </div>
-  </div>
+  </header>
+
+  <main class="start-wrap">
+    <section class="hero">
+      <p class="eyebrow">A Midnight Challenge</p>
+      <h1 id="quiz-title">마법학교 문법 방탈출</h1>
+      <p id="quiz-subtitle">접속사 whether / if</p>
+    </section>
+
+    <form class="letter parchment" id="start-form" novalidate>
+      <div class="seal" id="seal"></div>
+      <p class="intro">
+        <span style="display:block;font-size:13px;color:#7a5a2e">입학 통지서</span>
+        통금까지 남은 시간은 <strong id="time-text">단 6분</strong>.<br>
+        관리인에게 들키기 전에 네 개의 방을 지나 기숙사로 돌아가라.
+      </p>
+      <div class="chips">
+        <span>방 4개</span><span id="lock-chip">자물쇠 12개</span><span id="limit-chip">제한 6분</span>
+      </div>
+      <div class="divider"></div>
+      <p style="margin:0;text-align:center;font-weight:700;position:relative;z-index:1">입학 명부에 서명하기</p>
+      <div class="field">
+        <label for="student-id">학번</label>
+        <input class="ink-input" id="student-id" inputmode="numeric" autocomplete="off" placeholder="예: 30101">
+      </div>
+      <div class="field">
+        <label for="student-name">이름</label>
+        <input class="ink-input" id="student-name" autocomplete="off" placeholder="이름을 적으세요">
+      </div>
+      <p class="form-error" id="form-error" role="alert"></p>
+      <button class="btn btn-wine" type="submit" id="enter-btn" disabled>호그와트 입장</button>
+    </form>
+
+    <button class="link-btn" type="button" id="admin-open">교수 전용 입구</button>
+  </main>
+  <div class="footer">AN ORIGINAL MAGICAL SCHOOL THEME · DESIGNED FOR LEARNING</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/settings.js"></script>
 <script src="js/supabase-config.js"></script>
-<script>
-  const $ = (id) => document.getElementById(id);
-  $("title").textContent = QUIZ_TITLE;
-  $("sid").maxLength = STUDENT_ID_LENGTH;
-  $("sid").placeholder = "예: 30101 (" + STUDENT_ID_LENGTH + "자리 숫자)";
-
-  // 숫자만 허용
-  $("sid").addEventListener("input", () => {
-    $("sid").value = $("sid").value.replace(/\D/g, "");
-    validate();
-  });
-  $("sname").addEventListener("input", validate);
-
-  function validate() {
-    const idOk = $("sid").value.length === STUDENT_ID_LENGTH;
-    const nameOk = $("sname").value.trim().length > 0;
-    $("enter").disabled = !(idOk && nameOk);
-    $("msg").className = "hint";
-    $("msg").textContent = idOk && nameOk ? "" :
-      "학번(" + STUDENT_ID_LENGTH + "자리 숫자)과 이름을 모두 입력하면 입장할 수 있어요.";
-  }
-  validate();
-
-  // 입장: 이미 제출한 학번인지 확인
-  $("enter").addEventListener("click", async () => {
-    const id = $("sid").value, name = $("sname").value.trim();
-    $("enter").disabled = true;
-    const { data, error } = await sb.rpc("has_submitted", { p_student_id: id });
-    if (error) {
-      $("msg").className = "error";
-      $("msg").textContent = "확인 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.";
-      $("enter").disabled = false;
-      return;
-    }
-    if (data === true) {
-      $("msg").className = "error";
-      $("msg").textContent = "이미 제출했습니다. 입장할 수 없어요.";
-      $("enter").disabled = false;
-      return;
-    }
-    // 새로 시작: 이전 기록 삭제 후 학생 정보 저장
-    ["quizStart", "quizAnswers", "quizPending", "quizResult", "quizShuffle"].forEach(k => localStorage.removeItem(k));
-    localStorage.setItem("quizStudent", JSON.stringify({ id, name }));
-    location.href = "quiz.html";
-  });
-
-  // 관리자 로그인
-  $("openAdmin").onclick = () => $("loginModal").classList.remove("hidden");
-  $("loginCancel").onclick = () => $("loginModal").classList.add("hidden");
-  $("loginBtn").onclick = async () => {
-    $("loginErr").textContent = "";
-    const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pw").value });
-    if (error) { $("loginErr").textContent = "로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요."; return; }
-    location.href = "admin.html";
-  };
-</script>
+<script src="js/questions.js"></script>
+<script src="js/common.js"></script>
+<script src="js/index.js"></script>
 </body>
 </html>

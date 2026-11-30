@@ -1,294 +1,395 @@
-﻿// =============================================
-// 퀴즈 화면 로직
 // =============================================
-const TIME_LIMIT_SECONDS = 480; // 제한 시간 (초)
+// 퀴즈 화면: 문제 풀기, 타이머, 답안 확인, 제출
+// =============================================
+(function () {
+  const session = Store.get("quiz_session");
+  if (!session) { location.replace("index.html"); return; }
+  if (Store.get("quiz_submitted_" + session.studentId)) { location.replace("result.html"); return; }
 
-const $ = (id) => document.getElementById(id);
-const student = JSON.parse(localStorage.getItem("quizStudent") || "null");
-if (!student) location.replace("index.html");
+  showDemoBanner();
+  document.getElementById("brand-mark").innerHTML = ICONS.star;
+  document.getElementById("timer-icon").innerHTML = ICONS.hourglass;
+  document.getElementById("student-label").textContent = session.studentId + " · " + session.name;
 
-if (QUESTIONS.length !== 15) console.warn("⚠️ 문제 수가 15개가 아닙니다: " + QUESTIONS.length + "개");
-
-// 시작 시각 (새로고침해도 유지)
-let startTime = Number(localStorage.getItem("quizStart"));
-if (!startTime) { startTime = Date.now(); localStorage.setItem("quizStart", startTime); }
-
-// 답안: 새로고침해도 유지. 미응답은 null
-let answers = JSON.parse(localStorage.getItem("quizAnswers") || "null");
-if (!Array.isArray(answers) || answers.length !== QUESTIONS.length) answers = QUESTIONS.map(() => null);
-
-let current = 0;
-let submitted = false;
-let returnToReview = false;
-
-// ---------- 채점 ----------
-// 대소문자·공백·문장 끝 마침표/물음표·따옴표 종류 차이를 무시하고 비교
-function normalize(s) {
-  return String(s).replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ").replace(/[.?]+$/, "").trim().toLowerCase();
-}
-function isCorrect(q, a) {
-  if (a === null || a === undefined || a === "") return false;
-  if (q.type === "multiple") return a === q.answer;
-  if (q.type === "scramble") {
-    // a: 학생이 놓은 단어 카드 번호 배열 → 단어 배열로 바꿔 대소문자 무시하고 비교
-    const placed = a.map(k => q.words[k].toLowerCase());
-    return q.answer.some(ans => ans.length === placed.length && ans.every((w, k) => w.toLowerCase() === placed[k]));
+  const Q = QUESTIONS;
+  const N = Q.length;
+  if (!Array.isArray(session.answers) || session.answers.length !== N) {
+    session.answers = Q.map(function () { return null; });
   }
-  return q.answer.some(ans => normalize(ans) === normalize(a));
-}
+  session.scramble = session.scramble || {};
+  session.seenRooms = session.seenRooms || [];
 
-// 단어 배열 → 완성 문장 (첫 글자 대문자, 끝에 마침표)
-function toSentence(words) {
-  const s = words.join(" ");
-  return s.charAt(0).toUpperCase() + s.slice(1) + ".";
-}
-const sentenceOf = (q, a) => toSentence(a.map(k => q.words[k]));
+  let current = Math.min(Math.max(session.current || 0, 0), N - 1);
+  let mode = "question";          // "question" 또는 "review"
+  let returnToReview = false;     // 답안 확인 화면에서 문제로 왔는지
+  let submitting = false;
+  let lastDragEnd = 0;
+  let sortables = [];
 
-// 단어 카드 섞기 순서: 학생마다 무작위, 새로고침해도 유지
-let shuffles = JSON.parse(localStorage.getItem("quizShuffle") || "{}");
-function shuffleOf(i) {
-  const q = QUESTIONS[i];
-  if (!shuffles[i] || shuffles[i].length !== q.words.length) {
-    const idx = q.words.map((_, k) => k);
-    for (let k = idx.length - 1; k > 0; k--) {
-      const j = Math.floor(Math.random() * (k + 1));
-      [idx[k], idx[j]] = [idx[j], idx[k]];
+  const stage = document.getElementById("stage");
+  const mapEl = document.getElementById("map");
+
+  function save() {
+    session.current = current;
+    Store.set("quiz_session", session);
+  }
+
+  // ---------- 타이머 ----------
+  function remaining() {
+    return S.TIME_LIMIT_SECONDS - Math.floor((Date.now() - session.startTime) / 1000);
+  }
+  const timerBox = document.getElementById("timer");
+  const timerTime = document.getElementById("timer-time");
+  const timerWarn = document.getElementById("timer-warning");
+  function tick() {
+    const left = remaining();
+    timerTime.textContent = formatTime(left);
+    timerBox.setAttribute("aria-label", "남은 시간 " + formatTime(left));
+    const danger = left <= S.WARNING_SECONDS;
+    timerBox.classList.toggle("danger", danger);
+    timerWarn.classList.toggle("hidden", !danger || left <= 0);
+    if (left <= 0 && !submitting) {
+      submit(true);
     }
-    shuffles[i] = idx;
-    localStorage.setItem("quizShuffle", JSON.stringify(shuffles));
   }
-  return shuffles[i];
-}
 
-// ---------- 저장 ----------
-function save() { localStorage.setItem("quizAnswers", JSON.stringify(answers)); }
-
-// ---------- 타이머 ----------
-function remaining() {
-  return Math.max(0, TIME_LIMIT_SECONDS - Math.floor((Date.now() - startTime) / 1000));
-}
-function tick() {
-  const r = remaining();
-  const m = String(Math.floor(r / 60)).padStart(2, "0"), s = String(r % 60).padStart(2, "0");
-  $("timer").textContent = m + ":" + s;
-  $("timer").classList.toggle("warn", r <= 60);
-  if (r === 0 && !submitted) doSubmit(); // 시간 종료 → 자동 제출
-}
-setInterval(tick, 500);
-tick();
-$("who").textContent = student.id + " " + student.name;
-
-// ---------- 화면 그리기 ----------
-// 단어 배열은 모든 카드를 답 칸에 놓아야 "답함"
-function isAnswered(i) {
-  const a = answers[i], q = QUESTIONS[i];
-  if (q.type === "scramble") return Array.isArray(a) && a.length === q.words.length;
-  return a !== null && a !== "";
-}
-
-function renderNav() {
-  $("nav").innerHTML = "";
-  QUESTIONS.forEach((_, i) => {
-    const b = document.createElement("button");
-    b.textContent = i + 1;
-    if (isAnswered(i)) b.classList.add("answered");
-    if (i === current) b.classList.add("current");
-    b.onclick = () => go(i);
-    $("nav").appendChild(b);
-  });
-}
-
-function renderQuestion() {
-  const q = QUESTIONS[current];
-  $("qno").textContent = "문제 " + (current + 1) + " / " + QUESTIONS.length;
-  $("qtext").textContent = q.question; // textContent + pre-wrap → 줄바꿈 표시
-  const area = $("answerArea");
-  area.innerHTML = "";
-  if (q.type === "multiple") {
-    q.options.forEach((opt, i) => {
-      const label = document.createElement("label");
-      label.className = "option" + (answers[current] === i ? " selected" : "");
-      label.style.fontWeight = "normal";
-      const radio = document.createElement("input");
-      radio.type = "radio"; radio.name = "opt"; radio.checked = answers[current] === i;
-      radio.onchange = () => { answers[current] = i; save(); renderQuestion(); renderNav(); };
-      label.appendChild(radio);
-      label.appendChild(document.createTextNode(opt));
-      area.appendChild(label);
+  // ---------- 진행 지도 (방 4개 × 자물쇠) ----------
+  function renderMap() {
+    mapEl.innerHTML = "";
+    const curRoom = Q[current].room;
+    ROOMS.forEach(function (r) {
+      const locks = el("div", { class: "locks" });
+      Q.forEach(function (q, i) {
+        if (q.room !== r.id) return;
+        const a = session.answers[i];
+        const done = isAnswered(q, a);
+        const partial = isPartial(q, a);
+        const cls = "lock-btn" + (done ? " done" : partial ? " partial" : "") + (mode === "question" && i === current ? " current" : "");
+        locks.appendChild(el("button", {
+          type: "button",
+          class: cls,
+          "aria-label": (i + 1) + "번 " + (done ? "주문 입력됨" : partial ? "미완성" : "미입력"),
+          html: done ? ICONS.unlock : ICONS.lock,
+          onclick: function () { goTo(i); }
+        }));
+      });
+      mapEl.appendChild(el("div", { class: "room" + (mode === "question" && r.id === curRoom ? " active" : "") }, [
+        el("div", { class: "room-top" }, [
+          el("span", { class: "room-name", text: r.name }),
+          el("span", { class: "room-short", text: "방 " + r.id }),
+          el("span", { class: "room-no", text: "ROOM " + pad2(r.id) })
+        ]),
+        locks
+      ]));
     });
-  } else if (q.type === "scramble") {
-    renderScramble(q, area);
-  } else {
-    input.type = "text"; input.placeholder = "정답을 입력하세요";
-    input.autocomplete = "off"; input.autocapitalize = "off"; input.spellcheck = false;
-    input.value = answers[current] || "";
-    input.oninput = () => {
-      answers[current] = input.value.trim() === "" ? null : input.value;
-      save(); renderNav();
-    };
-    area.appendChild(input);
   }
-  $("prev").disabled = current === 0;
-  $("next").textContent = current === QUESTIONS.length - 1 ? "답안 확인하기" : "다음";
-  renderNav();
-}
 
-function renderScramble(q, area) {
-  const i = current;
-  const placed = Array.isArray(answers[i]) ? answers[i] : [];
-  const pool = shuffleOf(i).filter(k => !placed.includes(k));
-  const setPlaced = (arr) => { answers[i] = arr.length ? arr : null; save(); renderQuestion(); };
-
-  const makeCard = (k) => {
-    const c = document.createElement("div");
-    c.className = "card-word"; c.textContent = q.words[k]; c.dataset.k = k;
-    return c;
-  };
-  const answerBox = document.createElement("div"); answerBox.className = "word-box answer-box";
-  const poolBox = document.createElement("div"); poolBox.className = "word-box pool-box";
-  placed.forEach(k => answerBox.appendChild(makeCard(k)));
-  pool.forEach(k => poolBox.appendChild(makeCard(k)));
-
-  // 탭(클릭)으로 이동: 보관함 → 답 칸 끝 / 답 칸 → 보관함
-  answerBox.onclick = (e) => { const c = e.target.closest(".card-word"); if (c) setPlaced(placed.filter(k => k !== Number(c.dataset.k))); };
-  poolBox.onclick = (e) => { const c = e.target.closest(".card-word"); if (c) setPlaced([...placed, Number(c.dataset.k)]); };
-
-  const preview = document.createElement("div"); preview.className = "hint";
-  preview.textContent = placed.length ? "미리보기: " + sentenceOf(q, placed) : "단어를 눌러 위 칸에 놓으세요. 끌어서 순서를 바꿀 수도 있어요.";
-  const status = placed.length && placed.length < q.words.length ? " (카드를 모두 놓아야 답으로 인정돼요)" : "";
-  preview.textContent += status;
-
-  const reset = document.createElement("button");
-  reset.className = "secondary small"; reset.textContent = "다시 하기"; reset.style.marginTop = "8px";
-  reset.onclick = () => setPlaced([]);
-
-  area.append(answerBox, preview, poolBox, reset);
-
-  // 드래그 앤 드롭 (터치 지원): 두 칸이 같은 group이라 서로 옮길 수 있음
-  if (window.Sortable) {
-    const sync = () => {
-      const arr = [...answerBox.children].map(c => Number(c.dataset.k));
-      setTimeout(() => setPlaced(arr), 0);
-    };
-    Sortable.create(answerBox, { group: "words", animation: 150, onSort: sync });
-    Sortable.create(poolBox, { group: "words", animation: 150, sort: false });
+  function goTo(i) {
+    mode = "question";
+    current = i;
+    render();
   }
-}
 
-function showAnswerText(i) {
-  const q = QUESTIONS[i], a = answers[i];
-  if (a === null || a === "") return null;
-  if (q.type === "scramble") return isAnswered(i) ? sentenceOf(q, a) : "미완성";
-  return q.type === "multiple" ? q.options[a] : a;
-}
+  // ---------- 방 이야기 팝업 ----------
+  function maybeShowStory() {
+    const r = roomOf(Q[current]);
+    if (session.seenRooms.indexOf(r.id) !== -1) return;
+    session.seenRooms.push(r.id);
+    save();
+    showModal({
+      eyebrow: "ROOM " + pad2(r.id),
+      title: r.name,
+      body: r.story,
+      buttons: [{ label: "계속", primary: true }]
+    });
+  }
 
-function renderReview() {
-  const list = $("reviewList");
-  list.innerHTML = "";
-  QUESTIONS.forEach((q, i) => {
-    const row = document.createElement("div");
-    row.className = "review-row";
-    const text = showAnswerText(i);
-    const no = document.createElement("span"); no.className = "no"; no.textContent = (i + 1) + "번";
-    const ans = document.createElement("span");
-    if (text === null) { ans.className = "unanswered"; ans.textContent = "미응답"; }
-    else if (text === "미완성") { ans.className = "unanswered"; ans.textContent = "미완성"; }
-    else ans.textContent = text;
-    row.append(no, ans);
-    row.onclick = () => { returnToReview = true; go(i); };
-    list.appendChild(row);
-  });
-}
+  // ---------- 문제 화면 ----------
+  function render() {
+    sortables.forEach(function (s) { try { s.destroy(); } catch (e) {} });
+    sortables = [];
+    if (mode === "review") renderReview(); else renderQuestion();
+    renderMap();
+    save();
+  }
 
-function showView(name) {
-  $("quizView").classList.toggle("hidden", name !== "quiz");
-  $("reviewView").classList.toggle("hidden", name !== "review");
-  $("retryView").classList.toggle("hidden", name !== "retry");
-}
+  function setAnswer(value, rerender) {
+    session.answers[current] = value;
+    save();
+    if (rerender) render(); else renderMap();
+  }
 
-function go(i) {
-  current = i;
-  showView("quiz");
-  renderQuestion();
-  // 답안 확인에서 넘어온 경우 버튼 문구 변경
-  $("review").textContent = returnToReview ? "답안 확인으로 돌아가기" : "답안 확인하기";
-  window.scrollTo(0, 0);
-}
-function openReview() { returnToReview = false; renderReview(); showView("review"); window.scrollTo(0, 0); }
+  function renderQuestion() {
+    const q = Q[current];
+    const r = roomOf(q);
+    const a = session.answers[current];
+    stage.innerHTML = "";
 
-$("prev").onclick = () => go(Math.max(0, current - 1));
-$("next").onclick = () => { if (current === QUESTIONS.length - 1) openReview(); else go(current + 1); };
-$("review").onclick = openReview;
+    // 문제 문장 나누기: 첫 덩어리 = 지시문, 나머지 = 문제 문장
+    const parts = String(q.question).split("\n\n");
+    const instruction = parts[0];
+    const body = parts.slice(1).join("\n\n");
 
-$("submit").onclick = () => {
-  const blank = answers.filter((_, i) => !isAnswered(i)).length;
-  const msg = (blank > 0 ? blank + "문제가 남았습니다.\n" : "") + "제출 후에는 답을 바꿀 수 없습니다. 제출할까요?";
-  if (confirm(msg)) doSubmit();
-};
+    stage.appendChild(el("div", { class: "question-head" }, [
+      el("span", { class: "tag", text: "ROOM " + pad2(r.id) + " · " + r.name }),
+      el("span", { class: "q-count" }, ["QUESTION ", el("strong", { text: pad2(current + 1) }), " / " + N])
+    ]));
 
-// ---------- 제출 ----------
-function buildPayload() {
-  const correct = QUESTIONS.map((q, i) => isCorrect(q, answers[i]));
-  return {
-    student_id: student.id,
-    name: student.name,
-    // 단어 배열 답은 완성 문장 문자열로 저장 (카드 번호가 아니라 결과·대시보드에서 읽기 쉽게)
-    answers: answers.map((a, i) => QUESTIONS[i].type === "scramble" && Array.isArray(a) ? sentenceOf(QUESTIONS[i], a) : a),
-    correct: correct,
-    score: correct.filter(Boolean).length,
-    duration_seconds: Math.min(TIME_LIMIT_SECONDS, Math.floor((Date.now() - startTime) / 1000))
-  };
-}
-
-async function sendPayload(payload) {
-  // 같은 브라우저에 교사 로그인 기록이 남아 있어도 학생은 항상 anon으로 제출하도록 세션을 쓰지 않는 클라이언트 사용
-  const studentClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
-  });
-  const { error } = await studentClient.from("submissions").insert(payload);
-  // 23505: 이미 제출된 학번(중복) → 성공으로 취급하지 않고 안내
-  if (error) throw error;
-}
-
-async function doSubmit() {
-  if (submitted) return;
-  submitted = true;
-  // 최초 제출 시 답안을 고정 (재시도 때도 같은 내용 사용)
-  if (!localStorage.getItem("quizPending")) localStorage.setItem("quizPending", JSON.stringify(buildPayload()));
-  await trySend();
-}
-
-async function trySend() {
-  const payload = JSON.parse(localStorage.getItem("quizPending"));
-  try {
-    await sendPayload(payload);
-    finish(payload);
-  } catch (e) {
-    console.error("제출 오류:", e);
-    $("retryMsg").textContent = retryClicked ? "아직 실패했어요. (원인: " + ((e && (e.message || e.code)) || "알 수 없음") + ")" : "";
-    if (e && e.code === "23505") {
-      localStorage.removeItem("quizPending");
-      alert("이미 제출된 학번입니다.");
-      location.href = "index.html";
-      return;
+    // 방 1의 보기 문장(❶ ❷)은 카드 안에 따로 보여 줌
+    const instrText = instruction;
+    let examples = null;
+    if (Array.isArray(q.examples) && q.examples.length) {
+      examples = el("div", { class: "examples" }, q.examples.map(function (ex, k) {
+        return el("div", { text: ["❶", "❷", "❸", "❹"][k] + " " + ex });
+      }));
     }
-    showView("retry");
+    stage.appendChild(el("p", { class: "instruction", text: instrText }));
+
+    const card = el("section", { class: "parchment q-card" });
+    card.appendChild(el("p", { class: "q-label", text: labelFor(q) }));
+    if (examples) card.appendChild(examples);
+
+    if (q.type === "correction") {
+      card.appendChild(el("p", { class: "cursed", text: body }));
+    } else if (body) {
+      const isKorean = /[가-힣]/.test(body.replace(/\[[^\]]*\]/g, ""));
+      const p = el("p", { class: "q-text" + (isKorean ? " ko" : "") });
+      p.appendChild(textWithMarks(body));
+      card.appendChild(p);
+    }
+
+    if (q.type === "multiple") renderMultiple(q, a, card);
+    else if (q.type === "correction") renderCorrection(q, a, card);
+    else if (q.type === "scramble") renderScramble(q, card);
+    else renderShort(q, a, card);
+
+    stage.appendChild(card);
+
+    // 아래 버튼
+    const isLast = current === N - 1;
+    const center = el("div", { class: "center" }, [
+      returnToReview
+        ? el("button", { type: "button", class: "btn btn-gold", text: "답안 확인으로 돌아가기", onclick: openReview })
+        : el("button", { type: "button", class: "btn btn-ghost", text: "답안 확인하기", onclick: openReview })
+    ]);
+    stage.appendChild(el("div", { class: "bottom-row" }, [
+      el("button", { type: "button", class: "btn btn-ghost", text: "← 뒤로", disabled: current === 0, onclick: function () { goTo(current - 1); } }),
+      center,
+      el("button", { type: "button", class: "btn btn-gold", text: isLast ? "답안 확인 →" : "앞으로 →", onclick: function () {
+        if (isLast) openReview(); else goTo(current + 1);
+      } })
+    ]));
+
+    maybeShowStory();
   }
-}
-let retryClicked = false;
 
-function finish(payload) {
-  localStorage.setItem("quizResult", JSON.stringify(payload));
-  ["quizPending", "quizAnswers", "quizStart", "quizShuffle"].forEach(k => localStorage.removeItem(k));
-  location.href = "result.html";
-}
+  function labelFor(q) {
+    if (q.type === "multiple" && q.options.length === 2 && q.options[0] === "A") return "CHOOSE THE CORRECT DOOR · 알맞은 문을 고르세요";
+    if (q.type === "multiple") return "COMPLETE THE PASSWORD · 암호를 완성하세요";
+    if (q.type === "correction") return "BREAK THE CURSE · 저주를 풀어라";
+    if (q.type === "scramble") return "REBUILD THE SPELL · 주문을 맞춰라";
+    return "WRITE YOUR ANSWER";
+  }
 
-$("retry").onclick = async () => {
-  retryClicked = true;
-  await trySend();
-};
+  // 객관식: A/B면 문, 그 밖에는 주문 카드
+  function renderMultiple(q, a, card) {
+    const isDoor = q.options.length === 2 && q.options[0] === "A" && q.options[1] === "B";
+    const wrap = el("div", { class: isDoor ? "choices" : "spell-cards", role: "group", "aria-label": "보기" });
+    q.options.forEach(function (opt, i) {
+      const pressed = a === i;
+      let btn;
+      if (isDoor) {
+        btn = el("button", { type: "button", class: "door", "aria-pressed": pressed ? "true" : "false", onclick: function () { setAnswer(i, true); } }, [
+          el("span", { class: "letter-big", text: opt }),
+          el("span", { class: "door-name", text: pressed ? "주문 입력됨" : (i === 0 ? "첫 번째 문" : "두 번째 문") })
+        ]);
+      } else {
+        btn = el("button", { type: "button", class: "spell", "aria-pressed": pressed ? "true" : "false", onclick: function () { setAnswer(i, true); } }, [
+          el("span", { text: opt }),
+          pressed ? el("small", { text: "주문 입력됨" }) : null
+        ]);
+      }
+      wrap.appendChild(btn);
+    });
+    card.appendChild(wrap);
+  }
 
-// 이전에 제출 실패한 기록이 있으면 재시도 화면부터
-if (localStorage.getItem("quizPending")) { submitted = true; showView("retry"); }
-else if (remaining() === 0) doSubmit();
-else { renderQuestion(); showView("quiz"); }
+  // 틀린 단어 → 고친 단어
+  function renderCorrection(q, a, card) {
+    const val = a || { wrong: "", fix: "" };
+    const common = { class: "ink-input", autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false" };
+    const wrongIn = el("input", Object.assign({ id: "c-wrong", placeholder: "틀린 단어" }, common));
+    const fixIn = el("input", Object.assign({ id: "c-fix", placeholder: "고친 단어" }, common));
+    wrongIn.value = val.wrong || "";
+    fixIn.value = val.fix || "";
+    function update() { setAnswer({ wrong: wrongIn.value, fix: fixIn.value }, false); }
+    wrongIn.addEventListener("input", update);
+    fixIn.addEventListener("input", update);
+    card.appendChild(el("p", { class: "answer-label", text: "틀린 단어와 고친 단어를 각각 쓰세요" }));
+    card.appendChild(el("div", { class: "correction-row" }, [
+      el("div", { class: "field" }, [el("label", { for: "c-wrong", text: "틀린 단어" }), wrongIn]),
+      el("span", { class: "arrow", "aria-hidden": "true", text: "→" }),
+      el("div", { class: "field" }, [el("label", { for: "c-fix", text: "고친 단어" }), fixIn])
+    ]));
+    card.appendChild(el("p", { class: "hint", text: "두 칸을 모두 채워야 주문이 입력됩니다." }));
+  }
+
+  // 단답형 (지금 문제에는 없지만 나중을 위해 남겨 둠)
+  function renderShort(q, a, card) {
+    const input = el("input", { class: "ink-input short-input", id: "s-ans", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "답을 쓰세요" });
+    input.value = a || "";
+    input.addEventListener("input", function () { setAnswer(input.value, false); });
+    card.appendChild(el("p", { class: "answer-label", text: "답 쓰기" }));
+    card.appendChild(input);
+  }
+
+  // 단어 배열: 끌어 놓기 + 누르기
+  function renderScramble(q, card) {
+    let st = session.scramble[current];
+    if (!st || !Array.isArray(st.pool) || !Array.isArray(st.placed) || st.pool.length + st.placed.length !== q.words.length) {
+      st = { pool: shuffle(q.words.map(function (_, i) { return i; })), placed: [] };
+      session.scramble[current] = st;
+    }
+    function syncAnswer() {
+      session.answers[current] = st.placed.length ? st.placed.map(function (i) { return q.words[i]; }) : null;
+      save();
+    }
+    function piece(i) {
+      return el("button", { type: "button", class: "piece", "data-i": String(i), text: q.words[i], onclick: function () {
+        if (Date.now() - lastDragEnd < 350) return; // 끌기 직후 눌림 무시
+        const inPlaced = st.placed.indexOf(i);
+        if (inPlaced !== -1) { st.placed.splice(inPlaced, 1); st.pool.push(i); }
+        else { st.pool.splice(st.pool.indexOf(i), 1); st.placed.push(i); }
+        syncAnswer();
+        render();
+      } });
+    }
+    const zone = el("div", { class: "drop-zone", id: "zone", "aria-label": "주문 완성 칸" });
+    st.placed.forEach(function (i) { zone.appendChild(piece(i)); });
+    const pool = el("div", { class: "pool", id: "pool", "aria-label": "흩어진 조각" });
+    st.pool.forEach(function (i) { pool.appendChild(piece(i)); });
+    const preview = el("p", { class: "preview", text: st.placed.length ? wordsToSentence(st.placed.map(function (i) { return q.words[i]; })) : "" });
+
+    card.appendChild(el("p", { class: "answer-label", text: "조각을 끌어 놓거나 눌러서 옮기세요" }));
+    card.appendChild(el("div", { class: "zone-label" }, [
+      el("span", { text: "주문 완성 칸" }),
+      el("button", { type: "button", class: "link-btn", style: "color:#7a5a2e", text: "다시 하기", onclick: function () {
+        st.pool = st.pool.concat(st.placed); st.placed = [];
+        syncAnswer(); render();
+      } })
+    ]));
+    card.appendChild(zone);
+    card.appendChild(preview);
+    card.appendChild(pool);
+
+    if (window.Sortable) {
+      const opts = {
+        group: "spell-" + current,
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        chosenClass: "sortable-chosen",
+        onEnd: function () {
+          lastDragEnd = Date.now();
+          st.placed = Array.prototype.map.call(zone.querySelectorAll(".piece"), function (n) { return Number(n.dataset.i); });
+          st.pool = Array.prototype.map.call(pool.querySelectorAll(".piece"), function (n) { return Number(n.dataset.i); });
+          syncAnswer();
+          setTimeout(render, 0);
+        }
+      };
+      sortables.push(Sortable.create(zone, opts));
+      sortables.push(Sortable.create(pool, opts));
+    }
+  }
+
+  // ---------- 답안 확인 화면 ----------
+  function openReview() {
+    mode = "review";
+    returnToReview = true;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function renderReview() {
+    stage.innerHTML = "";
+    stage.appendChild(el("div", { class: "question-head" }, [
+      el("span", { class: "tag", text: "THE CASTLE MAP · 답안 확인" }),
+      el("span", { class: "q-count", text: "번호를 누르면 그 문제로 돌아가요" })
+    ]));
+    let missing = 0;
+    const list = el("div", { class: "parchment review-card", style: "margin-top:16px" });
+    Q.forEach(function (q, i) {
+      const a = session.answers[i];
+      const done = isAnswered(q, a);
+      const partial = isPartial(q, a);
+      if (!done) missing++;
+      const ansText = done ? formatAnswer(q, a) : partial ? "미완성 · " + formatAnswer(q, a) : "주문 미입력";
+      list.appendChild(el("button", { type: "button", class: "review-row" + (done ? "" : " missing"), onclick: function () { goTo(i); } }, [
+        el("span", { class: "no", text: pad2(i + 1) }),
+        el("span", { class: "rm", text: "방 " + q.room }),
+        el("span", { class: "ans", text: ansText }),
+        el("span", { class: "go", text: "고치기 →" })
+      ]));
+    });
+    stage.appendChild(list);
+    if (missing) {
+      stage.appendChild(el("p", { class: "instruction", style: "color:#ff9aa0;margin-bottom:0", text: "아직 " + missing + "문제가 남았어요." }));
+    }
+    stage.appendChild(el("button", { type: "button", class: "btn btn-wine submit-big", html: ICONS.wand + "<span>탈출 주문 외치기</span>", onclick: function () {
+      showModal({
+        eyebrow: "FINAL SPELL",
+        title: "최종 제출",
+        body: (missing ? missing + "문제가 남았습니다.\n" : "") + "제출 후에는 답을 바꿀 수 없습니다. 제출할까요?",
+        buttons: [{ label: "더 살펴보기" }, { label: "제출하기", primary: true, onClick: function () { submit(false); } }]
+      });
+    } }));
+  }
+
+  // ---------- 제출 ----------
+  async function submit(auto) {
+    if (submitting) return;
+    submitting = true;
+    clearInterval(timerId);
+    const answers = session.answers.map(function (a, i) {
+      const q = Q[i];
+      if (a === undefined) return null;
+      if (q.type === "correction" && a) return { wrong: (a.wrong || "").trim(), fix: (a.fix || "").trim() };
+      if (q.type === "short" && typeof a === "string") return a.trim();
+      return a;
+    });
+    const correct = Q.map(function (q, i) { return gradeQuestion(q, answers[i]); });
+    const score = correct.filter(Boolean).length;
+    const record = {
+      student_id: session.studentId,
+      name: session.name,
+      answers: answers,
+      correct: correct,
+      score: score,
+      duration_seconds: Math.min(S.TIME_LIMIT_SECONDS, Math.round((Date.now() - session.startTime) / 1000))
+    };
+    Store.set("quiz_pending", record);
+    if (auto) {
+      showModal({ eyebrow: "TIME'S UP", title: "시간이 다 됐다!", body: "주문을 자동으로 외치는 중…", buttons: [] });
+    }
+    try {
+      await apiSubmit(record);
+      Store.set("quiz_last_result", record);
+      Store.set("quiz_submitted_" + session.studentId, true);
+      Store.del("quiz_pending");
+      Store.del("quiz_session");
+      location.replace("result.html");
+    } catch (ex) {
+      console.error(ex);
+      showModal({
+        eyebrow: "SPELL FAILED",
+        title: "제출하지 못했어요",
+        body: "인터넷 연결을 확인한 뒤 다시 제출해 주세요.\n답안은 이 기기에 안전하게 보관되어 있어요.",
+        buttons: [{ label: "다시 제출", primary: true, onClick: function () { submitting = false; submit(false); } }]
+      });
+    }
+  }
+
+  // 시작
+  const timerId = setInterval(tick, 250);
+  tick();
+  if (!submitting) render();
+})();

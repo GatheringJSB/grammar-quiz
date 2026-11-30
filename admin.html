@@ -1,52 +1,84 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>교사 대시보드</title>
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>문법 방탈출 · 교사 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Gowun+Batang:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="container wide">
-  <div class="row between" style="margin-bottom:12px">
-    <h1>교사 대시보드</h1>
-    <div class="row">
-      <button id="csv" class="secondary">CSV 내보내기</button>
-      <button id="reset" class="danger">전체 결과 초기화</button>
-      <button id="logout" class="secondary">로그아웃</button>
-    </div>
-  </div>
-
-  <div class="card stats">
-    <div class="stat"><b id="count">0</b>제출 인원</div>
-    <div class="stat"><b id="avg">-</b>평균 점수</div>
-  </div>
-
-  <div class="card">
-    <div class="row between">
-      <h2>문항별 오답률</h2>
-      <label style="margin:0;font-weight:normal"><input type="checkbox" id="sortWrong"> 오답률 높은 순 정렬</label>
-    </div>
-    <canvas id="chart" height="120"></canvas>
-    <div id="dist"></div>
-  </div>
-
-  <div class="card">
-    <div class="row between">
-      <h2>학생별 결과</h2>
-      <div class="row">
-        <label for="cls" style="margin:0">반 필터</label>
-        <select id="cls" style="font-size:1rem;padding:6px"><option value="">전체</option></select>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" id="brand-mark"></div>
+      <div>
+        <div class="brand-title">PROFESSORS' OFFICE</div>
+        <div class="brand-sub">교사 대시보드</div>
       </div>
     </div>
-    <div class="table-wrap"><table id="table"></table></div>
-  </div>
+    <button class="btn btn-ghost small-btn" type="button" id="logout">로그아웃</button>
+  </header>
+
+  <main class="admin-wrap hidden" id="admin">
+    <div class="admin-head">
+      <h1>실시간 결과</h1>
+      <span class="live" id="live">실시간 연결됨</span>
+    </div>
+
+    <div class="toolbar">
+      <label for="class-filter" style="font-size:14px;color:#d5cdbb">반 선택</label>
+      <select id="class-filter"><option value="">전체</option></select>
+      <button class="btn btn-gold small-btn" type="button" id="csv">CSV 내보내기</button>
+    </div>
+
+    <section class="stats">
+      <div class="parchment stat"><p class="k">제출 인원</p><p class="v" id="stat-count">0</p></div>
+      <div class="parchment stat"><p class="k">평균 점수</p><p class="v" id="stat-avg">-</p></div>
+      <div class="parchment stat"><p class="k">탈출 성공 (10점 이상)</p><p class="v" id="stat-escape">0</p></div>
+    </section>
+
+    <section class="parchment admin-card">
+      <h2>문항별 오답률
+        <span class="toolbar">
+          <select id="sort-mode" aria-label="정렬">
+            <option value="no">문항 번호순</option>
+            <option value="rate">오답률 높은 순</option>
+          </select>
+        </span>
+      </h2>
+      <div class="chart-box"><canvas id="chart" aria-label="문항별 오답률 그래프" role="img"></canvas></div>
+      <div class="table-scroll" style="margin-top:14px">
+        <table>
+          <thead><tr><th>문항</th><th>방</th><th>오답률</th><th>오답 / 응답</th><th class="name">학생 답 분포</th></tr></thead>
+          <tbody id="q-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="parchment admin-card">
+      <h2>학생별 결과</h2>
+      <div class="table-scroll">
+        <table>
+          <thead id="s-head"></thead>
+          <tbody id="s-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="danger-zone">
+      <button class="btn btn-wine small-btn" type="button" id="reset">전체 결과 초기화</button>
+    </div>
+  </main>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="js/settings.js"></script>
 <script src="js/supabase-config.js"></script>
 <script src="js/questions.js"></script>
+<script src="js/common.js"></script>
 <script src="js/admin.js"></script>
 </body>
 </html>

@@ -1,45 +1,55 @@
-// 결과 화면: 제출 직후 localStorage에 저장된 결과를 보여 줍니다.
-const result = JSON.parse(localStorage.getItem("quizResult") || "null");
-if (!result) location.replace("index.html");
+// =============================================
+// 결과 화면: 엔딩, 점수, 문항별 정답과 해설
+// =============================================
+(function () {
+  document.getElementById("brand-mark").innerHTML = ICONS.star;
+  const box = document.getElementById("result");
+  const r = Store.get("quiz_last_result");
+  if (!r) {
+    box.appendChild(el("p", { class: "instruction", style: "text-align:center", text: "아직 제출한 결과가 없어요." }));
+    return;
+  }
+  document.getElementById("student-label").textContent = r.student_id + " · " + r.name;
 
-document.getElementById("who").textContent = result.student_id + " " + result.name;
-document.getElementById("score").textContent = result.score + " / " + QUESTIONS.length;
-document.getElementById("count").textContent = "맞힌 문제: " + result.score + "개";
+  const ending = getEnding(r.score);
+  const caught = ending === S.ENDINGS[S.ENDINGS.length - 1];
+  box.appendChild(el("section", { class: "result-hero" + (caught ? " caught" : "") }, [
+    el("span", { class: "icon", html: caught ? ICONS.lock : ICONS.unlock }),
+    el("p", { class: "eyebrow", style: "margin-top:12px", text: ending.label }),
+    el("h1", { text: ending.title }),
+    el("p", { text: ending.text }),
+    el("p", { class: "score" }, [String(r.score), el("small", { text: " / " + QUESTIONS.length })])
+  ]));
 
-function toSentence(words) {
-  const s = words.join(" ");
-  return s.charAt(0).toUpperCase() + s.slice(1) + ".";
-}
+  ROOMS.forEach(function (room) {
+    box.appendChild(el("h2", { class: "result-room", text: "ROOM " + pad2(room.id) + " · " + room.name }));
+    QUESTIONS.forEach(function (q, i) {
+      if (q.room !== room.id) return;
+      const ok = !!r.correct[i];
+      const a = r.answers[i];
+      const parts = String(q.question).split("\n\n");
+      const body = parts.slice(1).join("\n\n") || parts[0];
+      const isKorean = /[가-힣]/.test(body.replace(/\[[^\]]*\]/g, ""));
+      const qtext = el("p", { class: "qtext" + (isKorean ? " ko" : "") });
+      qtext.appendChild(textWithMarks(body));
+      const mine = isAnswered(q, a) ? formatAnswer(q, a) : (isPartial(q, a) ? "미완성 · " + formatAnswer(q, a) : "미입력");
 
-function answerText(q, a) {
-  if (a === null || a === undefined || a === "") return "(미응답)";
-  return q.type === "multiple" ? q.options[a] : a;
-}
-
-QUESTIONS.forEach((q, i) => {
-  const ok = result.correct[i];
-  const card = document.createElement("div");
-  card.className = "card item " + (ok ? "ok" : "ng");
-
-  const head = document.createElement("h2");
-  head.innerHTML = (i + 1) + "번 <span class='" + (ok ? "mark-o'>O" : "mark-x'>X") + "</span>";
-
-  const qt = document.createElement("div");
-  qt.className = "question";
-  qt.textContent = q.question;
-
-  const mine = document.createElement("div");
-  mine.textContent = "내 답: " + answerText(q, result.answers[i]);
-
-  const correct = document.createElement("div");
-  correct.textContent = "정답: " + (q.type === "multiple" ? q.options[q.answer]
-    : q.type === "scramble" ? toSentence(q.answer[0]) : q.answer[0]) +
-    (q.type !== "multiple" && q.answer.length > 1 ? " (그 외 인정: " + q.answer.slice(1).map(a => q.type === "scramble" ? toSentence(a) : a).join(" / ") + ")" : "");
-
-  const exp = document.createElement("div");
-  exp.className = "explain";
-  exp.textContent = "풀이: " + q.explanation;
-
-  card.append(head, qt, mine, correct, exp);
-  document.getElementById("items").appendChild(card);
-});
+      box.appendChild(el("article", { class: "parchment result-item" }, [
+        el("div", { class: "head" }, [
+          el("span", { class: "no", text: pad2(i + 1) }),
+          el("span", { class: "state " + (ok ? "ok" : "no"), html: (ok ? ICONS.unlock : ICONS.lock) + "<span>" + (ok ? "열림 · 정답" : "잠김 · 오답") + "</span>" })
+        ]),
+        q.examples ? el("p", { class: "qtext", style: "font-size:15px;color:#5c4a2e", text: q.examples.map(function (ex, k) { return ["❶", "❷", "❸", "❹"][k] + " " + ex; }).join("\n") }) : null,
+        qtext,
+        el("div", { class: "answers" }, [
+          el("span", { class: "mine" + (ok ? "" : " wrong") }, ["내 답 ", el("strong", { text: mine })]),
+          ok ? null : el("span", { class: "right" }, ["정답 ", el("strong", { text: formatCorrect(q) })])
+        ]),
+        el("div", { class: "explain" }, [
+          el("b", { text: "교수님의 해설" }),
+          el("p", { text: q.explanation })
+        ])
+      ]));
+    });
+  });
+})();
