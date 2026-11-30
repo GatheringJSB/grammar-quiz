@@ -175,7 +175,7 @@
     stage.appendChild(el("div", { class: "bottom-row" }, [
       el("button", { type: "button", class: "btn btn-ghost", text: "← 뒤로", disabled: current === 0, onclick: function () { goTo(current - 1); } }),
       center,
-      el("button", { type: "button", class: "btn btn-gold", text: isLast ? "답안 확인 →" : "앞으로 →", onclick: function () {
+      el("button", { type: "button", class: "btn btn-gold", text: isLast ? "답안 확인 →" : "다음으로 →", onclick: function () {
         if (isLast) openReview(); else goTo(current + 1);
       } })
     ]));

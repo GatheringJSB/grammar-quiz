@@ -66,7 +66,7 @@
       console.error(ex);
       err.textContent = "명부를 확인하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.";
     } finally {
-      btn.textContent = "호그와트 입장";
+      btn.textContent = "마법학교 입장";
       btn.disabled = false;
     }
   });
